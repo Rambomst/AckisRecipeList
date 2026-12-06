@@ -169,15 +169,60 @@ function private.AddMerchantFavorTooltipLine(recipe, addline_func)
 	addline_func(0, 0, false, ("|T%s:16:16:0:0|t %s:"):format(icon, name), BASIC_COLORS.normal, cost, BASIC_COLORS.white)
 end
 
--- A one-faction recipe says so: the list only shows faction through name colours.
+-- The one faction every known source belongs to, if any. Sources without an NPC (world
+-- drops, discoveries) and neutral NPCs are open to both factions.
+local function OnlySourceFaction(recipe)
+	local acquireTypes = private.AcquireTypes
+	local only
+	local function Note(entity)
+		local faction = entity and entity.faction
+		if (faction ~= "Alliance" and faction ~= "Horde") or (only and only ~= faction) then
+			return false
+		end
+		only = faction
+		return true
+	end
+
+	for acquireType, acquireData in recipe:AcquirePairs() do
+		if not acquireType:HasEntities() then
+			return nil
+		end
+		if acquireType == acquireTypes.Reputation then
+			for _, levels in pairs(acquireData) do
+				for _, vendors in pairs(levels) do
+					for vendorID in pairs(vendors) do
+						if not Note(acquireTypes.Vendor:GetEntity(vendorID)) then
+							return nil
+						end
+					end
+				end
+			end
+		else
+			for identifier in pairs(acquireData) do
+				if not Note(acquireType:GetEntity(identifier)) then
+					return nil
+				end
+			end
+		end
+	end
+	return only
+end
+
+-- A recipe only one faction can get says so, whether its own flags or its known sources make
+-- it so: the list only shows faction through name colours.
 function private.GetRecipeFactionRestriction(recipe)
 	local alliance = recipe:HasFilter("common1", "ALLIANCE")
 	local horde = recipe:HasFilter("common1", "HORDE")
-	if alliance == horde then
+	local faction
+	if alliance ~= horde then
+		faction = alliance and "Alliance" or "Horde"
+	else
+		faction = OnlySourceFaction(recipe)
+	end
+	if not faction then
 		return nil
 	end
-	local faction = alliance and "Alliance" or "Horde"
-	local text = alliance and (_G.ITEM_REQ_ALLIANCE or "Alliance Only") or (_G.ITEM_REQ_HORDE or "Horde Only")
+	local text = faction == "Alliance" and (_G.ITEM_REQ_ALLIANCE or "Alliance Only") or (_G.ITEM_REQ_HORDE or "Horde Only")
 	local color = faction == private.Player.faction and BASIC_COLORS.white or private.DIFFICULTY_COLORS.impossible
 	return text, color
 end
